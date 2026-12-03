@@ -156,6 +156,7 @@ function MatchRow({
           </div>
           <div className="text-xs text-white/50">
             Owner: {match.listing.owner.name} ({match.listing.owner.phone})
+            {match.listing.code ? ` · Code: ${match.listing.code}` : ''}
           </div>
         </div>
       </div>
@@ -257,6 +258,7 @@ function RequestCard({
             <a href={`tel:${request.broker.phone}`} className="text-xs text-white/50 hover:text-[#D9B355]">
               {request.broker.phone}
             </a>
+            {request.code ? <div className="mt-0.5 text-xs text-white/60">Code: {request.code}</div> : null}
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
@@ -273,7 +275,10 @@ function RequestCard({
 
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-white/70">
         <span>{rentalPropertyTypeLabel(request.propertyType, 'en')}</span>
-        <span>{locationLabel(request.location, 'en')}</span>
+        <span>
+          {request.compoundName ? `${request.compoundName}, ` : ''}
+          {locationLabel(request.location, 'en')}
+        </span>
         {request.budgetMin || request.budgetMax ? (
           <span>
             Budget: {request.budgetMin ? formatPrice(request.budgetMin, 'en') : 'Any'} –{' '}
@@ -433,6 +438,8 @@ export function RentalDeskRequestsPanel({
           request.broker.company ?? '',
           request.broker.phone,
           request.notes ?? '',
+          request.code ?? '',
+          request.compoundName ?? '',
           locationLabel(request.location, 'en'),
           rentalPropertyTypeLabel(request.propertyType, 'en')
         ].join(' ')
@@ -481,7 +488,7 @@ export function RentalDeskRequestsPanel({
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-[1.5rem] border border-white/10 bg-white/[0.03] p-4">
-        <FilterSearch value={filters.search} onChange={(value) => set({ search: value })} placeholder="Search by reference or broker" />
+        <FilterSearch value={filters.search} onChange={(value) => set({ search: value })} placeholder="Search by reference, broker or code" />
         <FilterChips
           label="Request status"
           options={countOptions(

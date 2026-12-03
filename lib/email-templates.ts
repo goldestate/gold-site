@@ -222,23 +222,27 @@ export function adminSubmissionEmail(input: {
   name: string;
   phone: string;
   email: string | null;
-  /** Requests only: rental or resale. */
+  /** Rental or resale. */
   dealType?: DealTypeValue;
   propertyType: RentalPropertyTypeValue;
   location: LocationValue;
   referenceCode?: string;
+  /** More about it, one line each: the code, the compound, a resale's amounts. */
+  details?: string[];
 }): Email {
   const what = `${rentalPropertyTypeLabel(input.propertyType, 'en')} — ${locationLabel(input.location, 'en')}`;
+  const listing = `${input.dealType === 'resale' ? 'resale' : 'rental'} listing`;
   const request = `${input.dealType === 'resale' ? 'resale' : 'rental'} request`;
   return adminEmail(
     input.to,
     input.kind === 'request'
       ? `To approve: new ${request} ${input.referenceCode ?? ''} · ${input.name}`
-      : `To approve: new listing · ${input.name}`,
+      : `To approve: new ${listing} · ${input.name}`,
     [
-      input.kind === 'request' ? `New ${request}${input.referenceCode ? ` (${input.referenceCode})` : ''}.` : 'New property listing.',
+      input.kind === 'request' ? `New ${request}${input.referenceCode ? ` (${input.referenceCode})` : ''}.` : `New ${listing}.`,
       `${input.name} · ${input.phone}${input.email ? ` · ${input.email}` : ''}`,
       what,
+      ...(input.details ?? []),
       'It is waiting for you on the Rental Desk. Approve or reject it there.'
     ],
     { href: ADMIN_RENTAL_DESK, label: 'Approve or reject' }
