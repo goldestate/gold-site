@@ -226,9 +226,16 @@ function ListingCard({
       {confirming ? (
         <div className="mt-3 rounded-[1rem] border border-red-400/30 bg-red-400/10 p-4">
           <p className="text-sm text-white/85">
-            Delete the listing from {listing.owner.name} for good? Its matches
-            {nda ? (nda.status === 'signed' ? ', its signed agreement' : ', its agreement') : ''}
-            {listing.photos.length > 0 ? ' and its photos' : ''} go too. This can&rsquo;t be undone.
+            Delete the listing from {listing.owner.name} for good?{' '}
+            {[
+              'Its matches',
+              'their chats',
+              ...(nda ? [nda.status === 'signed' ? 'its signed agreement' : 'its agreement'] : []),
+              ...(listing.photos.length > 0 ? ['its photos'] : [])
+            ]
+              .join(', ')
+              .replace(/, ([^,]*)$/, ' and $1')}{' '}
+            go too. This can&rsquo;t be undone.
           </p>
           {deleteError ? <p className="mt-2 text-sm text-red-300">{deleteError}</p> : null}
           <div className="mt-3 flex flex-wrap gap-2">

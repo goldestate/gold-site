@@ -166,3 +166,17 @@ export function formatDay(day: string, { weekday = true }: { weekday?: boolean }
   if (!weekday) return label;
   return `${WEEKDAYS[new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)).getUTCDay()]} ${label}`;
 }
+
+const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+/**
+ * A chat message's time in Cairo: "3 Dec, 17:21" or "3 ديسمبر، 17:21". Built
+ * by hand like the others, so the server render and the phone agree.
+ */
+export function formatCairoMessageTime(instant: string, locale: 'en' | 'ar'): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return '';
+  const p = cairoParts(date);
+  const clock = `${pad(p.hour)}:${pad(p.minute)}`;
+  return locale === 'ar' ? `${p.day} ${MONTHS_AR[p.month - 1]}، ${clock}` : `${p.day} ${MONTHS[p.month - 1]}, ${clock}`;
+}
