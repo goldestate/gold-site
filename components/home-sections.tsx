@@ -55,14 +55,26 @@ export function HeroSearch({
   const router = useRouter();
   const [propertyType, setPropertyType] = useState('any');
   const [location, setLocation] = useState('any');
-  const [maxPrice, setMaxPrice] = useState('any');
+  // "min:max", either end empty when open; 'any' for no budget.
+  const [budget, setBudget] = useState('any');
+  // Rent is quoted per night or month, so a rental search offers its own budgets.
+  const buckets = propertyType === 'rental' ? copy.search.rentBuckets : copy.search.priceBuckets;
+
+  const chooseType = (next: string) => {
+    if ((next === 'rental') !== (propertyType === 'rental')) setBudget('any');
+    setPropertyType(next);
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const params = new URLSearchParams();
     if (propertyType !== 'any') params.set('type', propertyType);
     if (location !== 'any') params.set('location', location);
-    if (maxPrice !== 'any') params.set('maxPrice', maxPrice);
+    if (budget !== 'any') {
+      const [min, max] = budget.split(':');
+      if (min) params.set('minPrice', min);
+      if (max) params.set('maxPrice', max);
+    }
     const query = params.toString();
     router.push(`/properties${query ? `?${query}` : ''}`);
   };
@@ -120,7 +132,7 @@ export function HeroSearch({
               <SearchSelect
                 ariaLabel={copy.search.propertyTypeLabel}
                 value={propertyType}
-                onChange={setPropertyType}
+                onChange={chooseType}
                 isRtl={isRtl}
                 options={[
                   { value: 'any', label: copy.search.anyPropertyType },
@@ -139,12 +151,12 @@ export function HeroSearch({
               />
               <SearchSelect
                 ariaLabel={copy.search.budgetLabel}
-                value={maxPrice}
-                onChange={setMaxPrice}
+                value={budget}
+                onChange={setBudget}
                 isRtl={isRtl}
                 options={[
                   { value: 'any', label: copy.search.anyBudget },
-                  ...copy.search.priceBuckets.map((bucket) => ({ value: String(bucket.max), label: bucket.label }))
+                  ...buckets.map((bucket) => ({ value: `${bucket.min ?? ''}:${bucket.max ?? ''}`, label: bucket.label }))
                 ]}
               />
             </div>

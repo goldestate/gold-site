@@ -1,4 +1,19 @@
-export type RentalPropertyTypeValue = 'apartment' | 'villa' | 'office' | 'retail' | 'chalet' | 'other';
+export type RentalPropertyTypeValue =
+  | 'studio'
+  | 'cabin'
+  | 'chalet'
+  | 'apartment'
+  | 'loft'
+  | 'duplex'
+  | 'triplex'
+  | 'penthouse'
+  | 'townhouse'
+  | 'twinhouse'
+  | 'villa'
+  | 'clinic'
+  | 'office'
+  | 'retail'
+  | 'other';
 export type RentalPeriodValue = 'monthly' | 'yearly' | 'short_term';
 export type RentalListingStatusValue = 'pending_review' | 'active' | 'rented' | 'inactive';
 export type RentalRequestStatusValue = 'pending_review' | 'new' | 'matching' | 'matches_sent' | 'closed' | 'expired';
@@ -11,14 +26,49 @@ type TaxonomyOption<T extends string> = {
   ar: string;
 };
 
+// The order and words of GOLD's own unit types (property-taxonomy.ts), with
+// Triplex, Retail and Other. Migration 012 lets the database take them all.
 export const RENTAL_PROPERTY_TYPES: TaxonomyOption<RentalPropertyTypeValue>[] = [
+  { value: 'studio', en: 'Studio', ar: 'استوديو' },
+  { value: 'cabin', en: 'Cabin', ar: 'كابينة' },
+  { value: 'chalet', en: 'Chalet', ar: 'شاليه' },
   { value: 'apartment', en: 'Apartment', ar: 'شقة' },
+  { value: 'loft', en: 'Loft', ar: 'لوفت' },
+  { value: 'duplex', en: 'Duplex', ar: 'دوبلكس' },
+  { value: 'triplex', en: 'Triplex', ar: 'تريبلكس' },
+  { value: 'penthouse', en: 'Penthouse', ar: 'بنتهاوس' },
+  { value: 'townhouse', en: 'Townhouse', ar: 'تاون هاوس' },
+  { value: 'twinhouse', en: 'Twinhouse', ar: 'توين هاوس' },
   { value: 'villa', en: 'Villa', ar: 'فيلا' },
+  { value: 'clinic', en: 'Clinic', ar: 'عيادة' },
   { value: 'office', en: 'Office', ar: 'مكتب' },
   { value: 'retail', en: 'Retail', ar: 'محل تجاري' },
-  { value: 'chalet', en: 'Chalet', ar: 'شاليه' },
   { value: 'other', en: 'Other', ar: 'أخرى' }
 ];
+
+/**
+ * The six types the database took before migration 012. Until it runs, a new
+ * type is saved as the one it belongs to (a duplex as an apartment).
+ */
+export function preMigrationRentalPropertyType(value: RentalPropertyTypeValue): RentalPropertyTypeValue {
+  switch (value) {
+    case 'studio':
+    case 'loft':
+    case 'duplex':
+    case 'triplex':
+    case 'penthouse':
+      return 'apartment';
+    case 'townhouse':
+    case 'twinhouse':
+      return 'villa';
+    case 'cabin':
+      return 'chalet';
+    case 'clinic':
+      return 'office';
+    default:
+      return value;
+  }
+}
 
 export const RENTAL_PERIODS: TaxonomyOption<RentalPeriodValue>[] = [
   { value: 'monthly', en: 'Monthly', ar: 'شهري' },

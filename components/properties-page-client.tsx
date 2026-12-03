@@ -18,6 +18,10 @@ import { PropertyCard } from './property-card';
 import { GoldSelect } from './gold-select';
 
 const PRICE_STEP = 500_000;
+// Rent is quoted per night or month: a scale of its own, open-ended at the top
+// (a few monthly rents run far past it and still show at "500K+").
+const RENT_PRICE_STEP = 1_000;
+const RENT_PRICE_BOUND = 500_000;
 const AREA_STEP = 5;
 
 function roundUpTo(value: number, step: number) {
@@ -83,29 +87,45 @@ export function PropertiesPageClient({
 }) {
   const searchParams = useSearchParams();
 
-  const priceBound = useMemo(() => {
+  const saleBound = useMemo(() => {
     const dataMax = properties.reduce((max, item) => Math.max(max, item.price), 0);
     return Math.max(roundUpTo(dataMax * 1.1 || 0, 10_000_000), 100_000_000);
   }, [properties]);
+  const boundFor = (type: string) => (type === 'rental' ? RENT_PRICE_BOUND : saleBound);
 
   const areaBound = useMemo(() => {
     const dataMax = properties.reduce((max, item) => Math.max(max, item.area), 0);
     return Math.max(roundUpTo(dataMax * 1.1 || 0, 50), 500);
   }, [properties]);
 
-  const initialMaxPrice = useMemo(() => {
-    const fromQuery = Number(searchParams.get('maxPrice'));
-    return Number.isFinite(fromQuery) && fromQuery > 0 ? Math.min(fromQuery, priceBound) : priceBound;
+  const initialType = searchParams.get('type') ?? 'any';
+  // From the home search's budget: either end may be left open.
+  const initialPriceRange = useMemo((): [number, number] => {
+    const bound = boundFor(initialType);
+    const min = Number(searchParams.get('minPrice'));
+    const max = Number(searchParams.get('maxPrice'));
+    const hi = Number.isFinite(max) && max > 0 ? Math.min(max, bound) : bound;
+    const lo = Number.isFinite(min) && min > 0 ? Math.min(min, hi) : 0;
+    return [lo, hi];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [propertyType, setPropertyType] = useState(searchParams.get('type') ?? 'any');
+  const [propertyType, setPropertyType] = useState(initialType);
   const [unitType, setUnitType] = useState(searchParams.get('unitType') ?? 'any');
   const [location, setLocation] = useState(searchParams.get('location') ?? 'any');
   const [bedrooms, setBedrooms] = useState(searchParams.get('bedrooms') ?? 'any');
   const [bathrooms, setBathrooms] = useState(searchParams.get('bathrooms') ?? 'any');
-  const [priceRange, setPriceRange] = useState<[number, number]>([0, initialMaxPrice]);
+  const [priceRange, setPriceRange] = useState<[number, number]>(initialPriceRange);
+  const isRent = propertyType === 'rental';
+  const priceBound = boundFor(propertyType);
+  const priceStep = isRent ? RENT_PRICE_STEP : PRICE_STEP;
+
+  /** Moving between rentals and sales swaps the price scale, so the range starts over. */
+  const chooseType = (next: string) => {
+    if ((next === 'rental') !== isRent) setPriceRange([0, boundFor(next)]);
+    setPropertyType(next);
+  };
   const [areaRange, setAreaRange] = useState<[number, number]>([0, areaBound]);
 
   const resetFilters = () => {
@@ -114,7 +134,7 @@ export function PropertiesPageClient({
     setLocation('any');
     setBedrooms('any');
     setBathrooms('any');
-    setPriceRange([0, priceBound]);
+    setPriceRange([0, saleBound]);
     setAreaRange([0, areaBound]);
   };
 
@@ -126,7 +146,8 @@ export function PropertiesPageClient({
         const matchesLocation = location === 'any' || item.location === location;
         const matchesBedrooms = bedrooms === 'any' || item.bedrooms >= Number(bedrooms);
         const matchesBathrooms = bathrooms === 'any' || item.bathrooms >= Number(bathrooms);
-        const matchesPrice = item.price >= priceRange[0] && item.price <= priceRange[1];
+        // The top of the scale means "and above".
+        const matchesPrice = item.price >= priceRange[0] && (priceRange[1] >= priceBound || item.price <= priceRange[1]);
         const matchesArea =
           propertyType === 'rental' || (item.area >= areaRange[0] && item.area <= areaRange[1]);
         return (
@@ -139,7 +160,7 @@ export function PropertiesPageClient({
           matchesArea
         );
       }),
-    [properties, propertyType, unitType, location, bedrooms, bathrooms, priceRange, areaRange]
+    [properties, propertyType, unitType, location, bedrooms, bathrooms, priceRange, priceBound, areaRange]
   );
 
   const formatPriceLabel = (value: number) => {
@@ -221,11 +242,11 @@ export function PropertiesPageClient({
           <div>
             <FilterLabel>{copy.filters.propertyTypeLabel}</FilterLabel>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Pill active={propertyType === 'any'} onClick={() => setPropertyType('any')}>
+              <Pill active={propertyType === 'any'} onClick={() => chooseType('any')}>
                 {copy.filters.anyPropertyType}
               </Pill>
               {PROPERTY_TYPES.map((item) => (
-                <Pill key={item.value} active={propertyType === item.value} onClick={() => setPropertyType(item.value)}>
+                <Pill key={item.value} active={propertyType === item.value} onClick={() => chooseType(item.value)}>
                   {item[locale]}
                 </Pill>
               ))}
@@ -323,7 +344,7 @@ export function PropertiesPageClient({
                 <RangeSlider
                   min={0}
                   max={priceBound}
-                  step={PRICE_STEP}
+                  step={priceStep}
                   value={priceRange}
                   onChange={setPriceRange}
                   formatValue={formatPriceLabel}

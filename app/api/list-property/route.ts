@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
 import { upsertOwnerByPhone, createRentalListing } from '@/lib/rental-desk-store';
 import { isLocation, type LocationValue } from '@/lib/property-taxonomy';
-import { isRentalPropertyType, type RentalPropertyTypeValue } from '@/lib/rental-taxonomy';
+import { isDealType, isRentalPropertyType, type DealTypeValue, type RentalPropertyTypeValue } from '@/lib/rental-taxonomy';
 import { openNdaFor } from '@/lib/nda-store';
 import { isEmailShaped, sendEmail, submissionEmailAddresses } from '@/lib/email';
 import { adminSubmissionEmail, listingReceivedEmail } from '@/lib/email-templates';
@@ -12,9 +12,21 @@ type ListPropertyPayload = {
   phone: string;
   whatsapp?: string;
   email?: string;
+  /** Rental unless the website's form says resale. The app doesn't send it. */
+  dealType?: DealTypeValue;
   propertyType: RentalPropertyTypeValue;
   location: LocationValue;
-  price: number;
+  /** A rental's rent. Left out for a resale, whose total is worked out here. */
+  price?: number;
+  // The website asks for these; the app doesn't send them yet.
+  compoundName?: string;
+  code?: string;
+  description?: string;
+  /** m². Required for a resale. */
+  area?: number;
+  /** Resale only, both required there. */
+  downPayment?: number;
+  remainingAmount?: number;
   bedrooms?: number;
   furnished?: boolean;
   availableFrom?: string;
@@ -26,6 +38,11 @@ type ListPropertyPayload = {
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const isOptionalFiniteNumber = (value: unknown) =>
   value === undefined || (typeof value === 'number' && Number.isFinite(value));
+const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+/** Exact, for staff: formatPrice rounds millions to one decimal. */
+const egp = (amount: number) => `EGP ${amount.toLocaleString('en-US')}`;
+const isOptionalText = (value: unknown, maxLength: number) =>
+  value === undefined || (typeof value === 'string' && value.trim().length <= maxLength);
 
 function isValidBody(body: unknown): body is ListPropertyPayload {
   if (!body || typeof body !== 'object') return false;
@@ -35,11 +52,16 @@ function isValidBody(body: unknown): body is ListPropertyPayload {
     isNonEmptyString(value.phone) &&
     (value.whatsapp === undefined || typeof value.whatsapp === 'string') &&
     (value.email === undefined || typeof value.email === 'string') &&
+    (value.dealType === undefined || isDealType(value.dealType)) &&
     isRentalPropertyType(value.propertyType) &&
     isLocation(value.location) &&
-    typeof value.price === 'number' &&
-    Number.isFinite(value.price) &&
-    value.price >= 0 &&
+    (value.dealType === 'resale'
+      ? isAmount(value.downPayment) && isAmount(value.remainingAmount) && isAmount(value.area) && value.area > 0
+      : isAmount(value.price)) &&
+    (value.area === undefined || isAmount(value.area)) &&
+    isOptionalText(value.compoundName, 120) &&
+    isOptionalText(value.code, 60) &&
+    isOptionalText(value.description, 2000) &&
     isOptionalFiniteNumber(value.bedrooms) &&
     (value.furnished === undefined || typeof value.furnished === 'boolean') &&
     (value.availableFrom === undefined || typeof value.availableFrom === 'string') &&
@@ -83,10 +105,19 @@ export async function POST(request: NextRequest) {
       email: body.email
     });
 
+    const resale = body.dealType === 'resale';
     const listing = await createRentalListing(owner.id, {
+      dealType: resale ? 'resale' : 'rental',
       propertyType: body.propertyType,
       location: body.location,
-      price: body.price,
+      // A resale's total price: what the buyer pays now plus what is left.
+      price: resale ? (body.downPayment ?? 0) + (body.remainingAmount ?? 0) : body.price ?? 0,
+      compoundName: body.compoundName,
+      code: body.code,
+      description: body.description,
+      area: body.area,
+      downPayment: body.downPayment,
+      remainingAmount: body.remainingAmount,
       bedrooms: body.bedrooms,
       furnished: body.furnished,
       availableFrom: body.availableFrom,
@@ -121,8 +152,19 @@ export async function POST(request: NextRequest) {
         name: owner.name,
         phone: owner.phone ?? body.phone.trim(),
         email,
+        dealType: listing.dealType,
         propertyType: body.propertyType,
-        location: body.location
+        location: body.location,
+        // Sent in full, so staff see these even before migration 012 can keep them.
+        details: [
+          body.code?.trim() ? `Code: ${body.code.trim()}` : null,
+          body.compoundName?.trim() ? `Compound: ${body.compoundName.trim()}` : null,
+          resale
+            ? `Down payment ${egp(body.downPayment ?? 0)} · Remaining ${egp(body.remainingAmount ?? 0)} · Total ${egp(listing.price)}`
+            : `Rent ${egp(listing.price)}`,
+          body.area ? `Area: ${body.area} m²` : null,
+          body.description?.trim() || null
+        ].filter((line): line is string => Boolean(line))
       })
     );
 

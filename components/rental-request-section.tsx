@@ -4,8 +4,9 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import type { SiteCopy } from '@/lib/site-content';
 import { LOCATIONS } from '@/lib/property-taxonomy';
-import { DEAL_TYPES, RENTAL_PERIODS, RENTAL_PROPERTY_TYPES, type DealTypeValue } from '@/lib/rental-taxonomy';
+import { RENTAL_PERIODS, RENTAL_PROPERTY_TYPES, type DealTypeValue } from '@/lib/rental-taxonomy';
 import { useRouter } from '@/i18n/navigation';
+import { DealTypeField } from './deal-type-field';
 import { GMark } from './gmark';
 import { GoldSelect, type GoldSelectOption } from './gold-select';
 import { SectionTitle, SurfaceShell, ArrowIcon } from './section-ui';
@@ -23,6 +24,8 @@ type FormState = {
   dealType: DealTypeValue;
   propertyType: string;
   location: string;
+  compoundName: string;
+  code: string;
   budgetMin: string;
   budgetMax: string;
   bedrooms: string;
@@ -41,6 +44,8 @@ const emptyForm: FormState = {
   dealType: 'rental',
   propertyType: '',
   location: '',
+  compoundName: '',
+  code: '',
   budgetMin: '',
   budgetMax: '',
   bedrooms: '',
@@ -66,7 +71,8 @@ function Field({
   error,
   isRtl,
   type = 'text',
-  placeholder
+  placeholder,
+  maxLength
 }: {
   label: string;
   value: string;
@@ -75,6 +81,7 @@ function Field({
   isRtl: boolean;
   type?: string;
   placeholder?: string;
+  maxLength?: number;
 }) {
   return (
     <label className="block">
@@ -84,6 +91,7 @@ function Field({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        maxLength={maxLength}
         dir={fieldDirection(isRtl, placeholder)}
         className={`${inputClass} ${error ? 'border-red-400/70' : 'border-white/[0.12]'}`}
       />
@@ -126,46 +134,6 @@ function SelectField({
   );
 }
 
-/** Rental or resale, side by side: two choices read faster than a dropdown. */
-function DealTypeField({
-  label,
-  value,
-  onChange,
-  locale
-}: {
-  label: string;
-  value: DealTypeValue;
-  onChange: (value: DealTypeValue) => void;
-  locale: 'en' | 'ar';
-}) {
-  return (
-    <fieldset className="sm:col-span-2">
-      <legend className={labelClass}>{label}</legend>
-      <div className="inline-flex gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] p-1">
-        {DEAL_TYPES.map((item) => (
-          <label key={item.value} className="cursor-pointer">
-            <input
-              type="radio"
-              name="dealType"
-              value={item.value}
-              checked={value === item.value}
-              onChange={() => onChange(item.value)}
-              className="peer sr-only"
-            />
-            <span
-              className={`inline-flex min-h-[44px] items-center rounded-full px-6 text-sm font-medium uppercase tracking-[0.14em] transition peer-focus-visible:ring-2 peer-focus-visible:ring-[rgba(217,179,85,0.5)] ${
-                value === item.value ? 'bg-[#D9B355] text-[#171314]' : 'text-white/70 hover:text-white'
-              }`}
-            >
-              {item[locale]}
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
 export function RentalRequestSection({
   copy,
   locale,
@@ -198,6 +166,7 @@ export function RentalRequestSection({
     if (!/^[+()0-9\s-]{7,}$/.test(form.phone.trim())) nextErrors.phone = copy.errors.phone;
     if (!form.propertyType) nextErrors.propertyType = copy.errors.propertyType;
     if (!form.location) nextErrors.location = copy.errors.location;
+    if (!form.code.trim()) nextErrors.code = copy.errors.code;
     // Required here, so the confirmation and the agreement have somewhere to go.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = copy.errors.email;
     setErrors(nextErrors);
@@ -225,6 +194,8 @@ export function RentalRequestSection({
           dealType: form.dealType,
           propertyType: form.propertyType,
           location: form.location,
+          compoundName: form.compoundName.trim() || undefined,
+          code: form.code.trim(),
           budgetMin: form.budgetMin ? Number(form.budgetMin) : undefined,
           budgetMax: form.budgetMax ? Number(form.budgetMax) : undefined,
           bedrooms: form.bedrooms ? Number(form.bedrooms) : undefined,
@@ -319,9 +290,11 @@ export function RentalRequestSection({
                   {copy.requestSectionTitle}
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <DealTypeField label={copy.dealTypeLabel} value={form.dealType} onChange={(v) => update('dealType', v)} locale={locale} />
+                  <DealTypeField name="dealType" label={copy.dealTypeLabel} value={form.dealType} onChange={(v) => update('dealType', v)} locale={locale} />
                   <SelectField label={copy.propertyTypeLabel} value={form.propertyType} onChange={(v) => update('propertyType', v)} error={errors.propertyType} isRtl={isRtl} placeholder={chooseLabel} options={[...RENTAL_PROPERTY_TYPES.map((item) => ({ value: item.value, label: item[locale] }))]} />
                   <SelectField label={copy.locationLabel} value={form.location} onChange={(v) => update('location', v)} error={errors.location} isRtl={isRtl} placeholder={chooseLabel} options={[...LOCATIONS.map((item) => ({ value: item.value, label: item[locale] }))]} />
+                  <Field label={copy.compoundNameLabel} value={form.compoundName} onChange={(v) => update('compoundName', v)} isRtl={isRtl} maxLength={120} />
+                  <Field label={copy.codeLabel} value={form.code} onChange={(v) => update('code', v)} error={errors.code} isRtl={isRtl} maxLength={60} />
                   <Field label={copy.budgetMinLabel} type="number" value={form.budgetMin} onChange={(v) => update('budgetMin', v)} isRtl={isRtl} />
                   <Field label={copy.budgetMaxLabel} type="number" value={form.budgetMax} onChange={(v) => update('budgetMax', v)} isRtl={isRtl} />
                   <Field label={copy.bedroomsLabel} type="number" value={form.bedrooms} onChange={(v) => update('bedrooms', v)} isRtl={isRtl} />

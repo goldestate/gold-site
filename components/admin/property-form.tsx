@@ -10,7 +10,6 @@ import {
   PRICE_PERIODS,
   PROPERTY_TYPES,
   UNIT_TYPES,
-  areaIsRequired,
   type LocationValue,
   type PricePeriodValue,
   type PropertyTypeValue,
@@ -46,9 +45,10 @@ export function PropertyForm({ property }: PropertyFormProps) {
   // Intentionally starts empty on a new listing so the period is an explicit choice.
   // Defaulting it is how a monthly rental silently ends up rendering as "/Day".
   const [pricePeriod, setPricePeriod] = useState<PricePeriodValue | ''>(property?.pricePeriod ?? '');
-  const [bedrooms, setBedrooms] = useState(property ? String(property.bedrooms) : '');
+  // Optional: offices, clinics and shops have none. Saved as 0, shown as an empty box.
+  const [bedrooms, setBedrooms] = useState(property && property.bedrooms > 0 ? String(property.bedrooms) : '');
   const [bathrooms, setBathrooms] = useState(property ? String(property.bathrooms) : '');
-  // A rental saved without an area holds 0; show that as an empty box, not "0".
+  // Units saved before the area was required hold 0; show that as an empty box, not "0".
   const [area, setArea] = useState(property && property.area > 0 ? String(property.area) : '');
   const [description, setDescription] = useState(property?.description ?? '');
   const [tone, setTone] = useState<'color' | 'mono'>(property?.tone ?? 'color');
@@ -65,7 +65,6 @@ export function PropertyForm({ property }: PropertyFormProps) {
   const [error, setError] = useState('');
 
   const isUploading = photos.some((photo) => photo.status === 'uploading');
-  const needsArea = areaIsRequired(propertyType);
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
 
   const handleFilesSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -168,20 +167,20 @@ export function PropertyForm({ property }: PropertyFormProps) {
       setError('Choose what the price covers (per day, per month, total, ...).');
       return;
     }
-    const parsedBedrooms = Number(bedrooms);
-    if (!bedrooms || Number.isNaN(parsedBedrooms) || parsedBedrooms < 0) {
-      setError('Enter a valid number of bedrooms.');
+    // Every unit has an area; not every unit has bedrooms.
+    const parsedArea = Number(area);
+    if (!area.trim() || Number.isNaN(parsedArea) || parsedArea <= 0) {
+      setError('Enter the area in m².');
+      return;
+    }
+    const parsedBedrooms = bedrooms.trim() ? Number(bedrooms) : 0;
+    if (Number.isNaN(parsedBedrooms) || parsedBedrooms < 0) {
+      setError('Enter a valid number of bedrooms, or leave it empty.');
       return;
     }
     const parsedBathrooms = Number(bathrooms);
     if (!bathrooms || Number.isNaN(parsedBathrooms) || parsedBathrooms < 0) {
       setError('Enter a valid number of bathrooms.');
-      return;
-    }
-    // Rentals can leave it empty; anything typed in still has to be a real number.
-    const parsedArea = area.trim() ? Number(area) : 0;
-    if ((needsArea && !area.trim()) || Number.isNaN(parsedArea) || parsedArea < 0) {
-      setError('Enter a valid area in m².');
       return;
     }
     if (isUploading) {
@@ -362,7 +361,21 @@ export function PropertyForm({ property }: PropertyFormProps) {
       <div className="grid gap-5 sm:grid-cols-3">
         <label className="block">
           <span className="mb-2 block text-sm font-medium uppercase tracking-[0.16em] text-white/72">
+            Area (m²)
+          </span>
+          <input
+            type="number"
+            min={0}
+            value={area}
+            onChange={(event) => setArea(event.target.value)}
+            placeholder="210"
+            className="w-full rounded-[1rem] border border-white/12 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/32 focus:border-[#D9B355] focus:ring-2 focus:ring-[rgba(217,179,85,0.22)]"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-2 block text-sm font-medium uppercase tracking-[0.16em] text-white/72">
             Bedrooms
+            <span className="ml-2 normal-case tracking-normal text-white/40">optional</span>
           </span>
           <input
             type="number"
@@ -383,20 +396,6 @@ export function PropertyForm({ property }: PropertyFormProps) {
             value={bathrooms}
             onChange={(event) => setBathrooms(event.target.value)}
             placeholder="2"
-            className="w-full rounded-[1rem] border border-white/12 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/32 focus:border-[#D9B355] focus:ring-2 focus:ring-[rgba(217,179,85,0.22)]"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium uppercase tracking-[0.16em] text-white/72">
-            Area (m²)
-            {needsArea ? null : <span className="ml-2 normal-case tracking-normal text-white/40">optional</span>}
-          </span>
-          <input
-            type="number"
-            min={0}
-            value={area}
-            onChange={(event) => setArea(event.target.value)}
-            placeholder="210"
             className="w-full rounded-[1rem] border border-white/12 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/32 focus:border-[#D9B355] focus:ring-2 focus:ring-[rgba(217,179,85,0.22)]"
           />
         </label>

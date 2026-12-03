@@ -4,7 +4,14 @@ import { removeNdaFilesFor } from './nda-store';
 import { postgresErrorCode } from './directory-store';
 import type { FollowUpAudience, FollowUpSubject } from './follow-up-emails';
 import type { LocationValue } from './property-taxonomy';
-import type { DealTypeValue, RentalListingStatusValue, RentalPeriodValue, RentalPropertyTypeValue } from './rental-taxonomy';
+import {
+  preMigrationRentalPropertyType,
+  rentalPropertyTypeLabel,
+  type DealTypeValue,
+  type RentalListingStatusValue,
+  type RentalPeriodValue,
+  type RentalPropertyTypeValue
+} from './rental-taxonomy';
 
 export type BrokerInput = {
   name: string;
@@ -81,6 +88,9 @@ export type RentalRequestInput = {
   moveInDate?: string;
   rentalPeriod?: RentalPeriodValue;
   notes?: string;
+  /** Left out by the app, which doesn't ask for them yet. */
+  compoundName?: string;
+  code?: string;
 };
 
 export type RentalRequest = {
@@ -96,6 +106,8 @@ export type RentalRequest = {
   moveInDate: string | null;
   rentalPeriod: RentalPeriodValue | null;
   notes: string | null;
+  compoundName: string | null;
+  code: string | null;
   status: string;
   referenceCode: string;
   createdAt: string;
@@ -115,6 +127,9 @@ type RentalRequestRow = {
   move_in_date: string | null;
   rental_period: string | null;
   notes: string | null;
+  /** Absent until migration 012 is run. */
+  compound_name?: string | null;
+  code?: string | null;
   status: string;
   reference_code: string;
   created_at: string;
@@ -134,6 +149,30 @@ function isMissingDealTypeColumn(error: unknown): boolean {
   return /\bdeal_type\b/.test(String((error as { message?: unknown } | null)?.message ?? ''));
 }
 
+/**
+ * Whether a save failed only because migration 012 hasn't run yet: one of the
+ * columns it adds is missing, or the unit type is one it adds.
+ */
+function isBeforeMigration012(error: unknown, columns: readonly string[]): boolean {
+  const code = postgresErrorCode(error);
+  const message = String((error as { message?: unknown } | null)?.message ?? '');
+  if (code === 'PGRST204' || code === '42703') {
+    return columns.some((column) => new RegExp(`\\b${column}\\b`).test(message));
+  }
+  return code === '23514' && /property_type/.test(message);
+}
+
+const REQUEST_COLUMNS_FROM_012 = ['compound_name', 'code'] as const;
+const LISTING_COLUMNS_FROM_012 = [
+  'deal_type',
+  'compound_name',
+  'code',
+  'description',
+  'area',
+  'down_payment',
+  'remaining_amount'
+] as const;
+
 function rowToRentalRequest(row: RentalRequestRow): RentalRequest {
   const notes = row.notes ?? '';
   const marked = notes.startsWith(RESALE_NOTE);
@@ -150,6 +189,8 @@ function rowToRentalRequest(row: RentalRequestRow): RentalRequest {
     moveInDate: row.move_in_date,
     rentalPeriod: row.rental_period as RentalPeriodValue | null,
     notes: marked ? notes.slice(RESALE_NOTE.length).trim() || null : row.notes,
+    compoundName: row.compound_name ?? null,
+    code: row.code ?? null,
     status: row.status,
     referenceCode: row.reference_code,
     createdAt: row.created_at
@@ -159,9 +200,10 @@ function rowToRentalRequest(row: RentalRequestRow): RentalRequest {
 export async function createRentalRequest(brokerId: string, input: RentalRequestInput): Promise<RentalRequest> {
   const resale = input.dealType === 'resale';
   const notes = input.notes?.trim() || null;
-  const row = {
+  const compoundName = input.compoundName?.trim() || null;
+  const code = input.code?.trim() || null;
+  const shared = {
     broker_id: brokerId,
-    property_type: input.propertyType,
     location: input.location,
     budget_min: input.budgetMin ?? null,
     budget_max: input.budgetMax ?? null,
@@ -169,20 +211,42 @@ export async function createRentalRequest(brokerId: string, input: RentalRequest
     // Furnishing, move-in date and rental period belong to a rental.
     furnished: resale ? null : input.furnished ?? null,
     move_in_date: resale ? null : input.moveInDate || null,
-    rental_period: resale ? null : input.rentalPeriod ?? null,
-    notes
+    rental_period: resale ? null : input.rentalPeriod ?? null
   };
+  const row = { ...shared, property_type: input.propertyType, compound_name: compoundName, code, notes };
+
+  // Before migration 012: the type it belongs to, with the exact type, the code
+  // and the compound at the top of the notes, so staff still see them.
+  const oldType = preMigrationRentalPropertyType(input.propertyType);
+  const kept = [
+    oldType !== input.propertyType ? `Type: ${rentalPropertyTypeLabel(input.propertyType, 'en')}` : null,
+    code ? `Code: ${code}` : null,
+    compoundName ? `Compound: ${compoundName}` : null,
+    notes
+  ].filter((line): line is string => Boolean(line));
+  const rowBefore012 = { ...shared, property_type: oldType, notes: kept.join('\n') || null };
 
   // A rental leaves deal_type to the column's default, so it saves the same
   // with or without migration 009.
-  const columns: Record<string, unknown> = resale ? { ...row, deal_type: 'resale' } : row;
-  const saved = await supabase.from('rental_requests').insert(columns).select('*').single();
-  if (!saved.error) return rowToRentalRequest(saved.data as RentalRequestRow);
-  if (!resale || !isMissingDealTypeColumn(saved.error)) throw saved.error;
+  for (const columns of [row, rowBefore012] as Record<string, unknown>[]) {
+    const saved = await supabase
+      .from('rental_requests')
+      .insert(resale ? { ...columns, deal_type: 'resale' } : columns)
+      .select('*')
+      .single();
+    if (!saved.error) return rowToRentalRequest(saved.data as RentalRequestRow);
+    if (resale && isMissingDealTypeColumn(saved.error)) return saveResaleWithoutDealType(rowBefore012);
+    if (columns === row && isBeforeMigration012(saved.error, REQUEST_COLUMNS_FROM_012)) continue;
+    throw saved.error;
+  }
+  throw new Error('Could not save the request.');
+}
 
+/** A resale request on a database without migration 009: marked in its notes instead. */
+async function saveResaleWithoutDealType(row: { notes: string | null } & Record<string, unknown>): Promise<RentalRequest> {
   const { data, error } = await supabase
     .from('rental_requests')
-    .insert({ ...row, notes: notes ? `${RESALE_NOTE}\n${notes}` : RESALE_NOTE })
+    .insert({ ...row, notes: row.notes ? `${RESALE_NOTE}\n${row.notes}` : RESALE_NOTE })
     .select('*')
     .single();
   if (error) throw error;
@@ -252,18 +316,29 @@ export async function upsertOwnerByPhone(input: OwnerInput): Promise<Owner> {
 }
 
 export type RentalListingInput = {
+  /** Left out by the app, whose form only lists rentals. */
+  dealType?: DealTypeValue;
   propertyType: RentalPropertyTypeValue;
   location: LocationValue;
+  /** A resale's total price: its down payment plus the remaining amount. */
   price: number;
   bedrooms?: number;
   furnished?: boolean;
   availableFrom?: string;
   photos: string[];
+  // Left out by the app, which doesn't ask for them yet.
+  compoundName?: string;
+  code?: string;
+  description?: string;
+  area?: number;
+  downPayment?: number;
+  remainingAmount?: number;
 };
 
 export type RentalListing = {
   id: string;
   ownerId: string;
+  dealType: DealTypeValue;
   propertyType: RentalPropertyTypeValue;
   location: LocationValue;
   price: number;
@@ -271,6 +346,13 @@ export type RentalListing = {
   furnished: boolean | null;
   availableFrom: string | null;
   photos: string[];
+  compoundName: string | null;
+  code: string | null;
+  description: string | null;
+  /** m². */
+  area: number | null;
+  downPayment: number | null;
+  remainingAmount: number | null;
   status: string;
   /** Set when this listing is a mirror of one of GOLD's own units in `properties`, not a third-party submission. */
   sourcePropertyId: string | null;
@@ -290,12 +372,21 @@ type RentalListingRow = {
   status: string;
   source_property_id: string | null;
   created_at: string;
+  /** Absent until migration 012 is run. */
+  deal_type?: string | null;
+  compound_name?: string | null;
+  code?: string | null;
+  description?: string | null;
+  area?: number | null;
+  down_payment?: number | null;
+  remaining_amount?: number | null;
 };
 
 function rowToRentalListing(row: RentalListingRow): RentalListing {
   return {
     id: row.id,
     ownerId: row.owner_id,
+    dealType: row.deal_type === 'resale' ? 'resale' : 'rental',
     propertyType: row.property_type as RentalPropertyTypeValue,
     location: row.location as LocationValue,
     price: row.price,
@@ -303,6 +394,12 @@ function rowToRentalListing(row: RentalListingRow): RentalListing {
     furnished: row.furnished,
     availableFrom: row.available_from,
     photos: Array.isArray(row.photos) ? row.photos.filter((item): item is string => typeof item === 'string') : [],
+    compoundName: row.compound_name ?? null,
+    code: row.code ?? null,
+    description: row.description ?? null,
+    area: row.area ?? null,
+    downPayment: row.down_payment ?? null,
+    remainingAmount: row.remaining_amount ?? null,
     status: row.status,
     sourcePropertyId: row.source_property_id,
     createdAt: row.created_at
@@ -310,18 +407,38 @@ function rowToRentalListing(row: RentalListingRow): RentalListing {
 }
 
 export async function createRentalListing(ownerId: string, input: RentalListingInput): Promise<RentalListing> {
+  const resale = input.dealType === 'resale';
+  const shared = {
+    owner_id: ownerId,
+    location: input.location,
+    price: input.price,
+    bedrooms: input.bedrooms ?? null,
+    // Furnishing and the date it's free belong to a rental.
+    furnished: resale ? null : input.furnished ?? null,
+    available_from: resale ? null : input.availableFrom || null,
+    photos: input.photos
+  };
+  const row = {
+    ...shared,
+    property_type: input.propertyType,
+    deal_type: resale ? 'resale' : 'rental',
+    compound_name: input.compoundName?.trim() || null,
+    code: input.code?.trim() || null,
+    description: input.description?.trim() || null,
+    area: input.area ?? null,
+    down_payment: resale ? input.downPayment ?? null : null,
+    remaining_amount: resale ? input.remainingAmount ?? null : null
+  };
+
+  const saved = await supabase.from('rental_listings').insert(row).select('*').single();
+  if (!saved.error) return rowToRentalListing(saved.data as RentalListingRow);
+  if (!isBeforeMigration012(saved.error, LISTING_COLUMNS_FROM_012)) throw saved.error;
+
+  // Before migration 012 a listing has nowhere to keep its new details: it is
+  // saved with the type it belongs to, and the staff email carries the rest.
   const { data, error } = await supabase
     .from('rental_listings')
-    .insert({
-      owner_id: ownerId,
-      property_type: input.propertyType,
-      location: input.location,
-      price: input.price,
-      bedrooms: input.bedrooms ?? null,
-      furnished: input.furnished ?? null,
-      available_from: input.availableFrom || null,
-      photos: input.photos
-    })
+    .insert({ ...shared, property_type: preMigrationRentalPropertyType(input.propertyType) })
     .select('*')
     .single();
   if (error) throw error;
