@@ -355,6 +355,42 @@ export type SiteCopy = {
     backHome: string;
   };
   /**
+   * The owner–broker chat behind each side's private link. The other side is
+   * named by first name and role only: never a phone number or an email.
+   */
+  chatPage: {
+    eyebrow: string;
+    /** The owner's page: they are talking to the broker. */
+    titleOwner: string;
+    /** The broker's page: they are talking to the owner. */
+    titleBroker: string;
+    intro: string;
+    unitLabel: string;
+    /** "{reference}" is filled in. */
+    requestLabel: string;
+    withLabel: string;
+    ownerRole: string;
+    brokerRole: string;
+    you: string;
+    gold: string;
+    empty: string;
+    messageLabel: string;
+    placeholder: string;
+    privacyNote: string;
+    send: string;
+    sending: string;
+    errorContact: string;
+    errorEmpty: string;
+    errorLong: string;
+    errorTooMany: string;
+    errorGeneric: string;
+    closedTitle: string;
+    closedBody: string;
+    invalidTitle: string;
+    invalidBody: string;
+    backHome: string;
+  };
+  /**
    * The page behind an unlock link. It is a handoff to the app, not a form: it
    * never checks whether the code is real, because a browser-visible answer
    * would tell anyone guessing which prefixes exist and undo the deliberately
@@ -846,6 +882,37 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       invalidBody: 'It may be incomplete. Ask GOLD on WhatsApp and we will send you a new signing link.',
       backHome: 'Back to GOLD'
     },
+    chatPage: {
+      eyebrow: 'Private chat',
+      titleOwner: 'Talk to the broker',
+      titleBroker: 'Talk to the owner',
+      intro:
+        'Ask and answer questions about the unit here. Neither of you sees the other’s phone number or email, and GOLD’s team can read this chat.',
+      unitLabel: 'The unit',
+      requestLabel: 'Request {reference}',
+      withLabel: 'You are talking to',
+      ownerRole: 'Owner',
+      brokerRole: 'Broker',
+      you: 'You',
+      gold: 'GOLD',
+      empty: 'No messages yet. Say hello and ask what you need to know about the unit.',
+      messageLabel: 'Your message',
+      placeholder: 'Write a message',
+      privacyNote: 'Phone numbers, emails and WhatsApp links can’t be sent here.',
+      send: 'Send',
+      sending: 'Sending...',
+      errorContact:
+        'Phone numbers, emails and links to WhatsApp or other apps can’t be shared in the chat. Remove it and send again.',
+      errorEmpty: 'Write a message first.',
+      errorLong: 'Keep your message under 2,000 characters.',
+      errorTooMany: 'Too many messages. Wait a minute and try again.',
+      errorGeneric: 'Could not send. Please try again.',
+      closedTitle: 'This chat is closed.',
+      closedBody: 'GOLD closed this chat. Ask GOLD on WhatsApp if you need anything else.',
+      invalidTitle: 'This chat link isn’t valid.',
+      invalidBody: 'It may be incomplete, or the chat was removed. Ask GOLD on WhatsApp and we will send you a new link.',
+      backHome: 'Back to GOLD'
+    },
     unlockPage: {
       metaTitle: 'Your GOLD compound guide',
       metaDescription:
@@ -1285,6 +1352,37 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       signedBody: 'تم التوقيع في {date}. لا داعي لأي شيء آخر.',
       invalidTitle: 'هذا الرابط غير صالح.',
       invalidBody: 'قد يكون ناقصاً. تواصل مع جولد على واتساب وسنرسل لك رابط توقيع جديداً.',
+      backHome: 'العودة إلى جولد'
+    },
+    chatPage: {
+      eyebrow: 'محادثة خاصة',
+      titleOwner: 'تحدّث مع الوسيط',
+      titleBroker: 'تحدّث مع المالك',
+      intro:
+        'اسأل وأجب عن الوحدة هنا. لا يرى أي منكما رقم هاتف الآخر أو بريده الإلكتروني، ويمكن لفريق جولد قراءة هذه المحادثة.',
+      unitLabel: 'الوحدة',
+      requestLabel: 'الطلب {reference}',
+      withLabel: 'تتحدث مع',
+      ownerRole: 'المالك',
+      brokerRole: 'الوسيط',
+      you: 'أنت',
+      gold: 'جولد',
+      empty: 'لا توجد رسائل بعد. ابدأ بالتحية واسأل عمّا تحتاج معرفته عن الوحدة.',
+      messageLabel: 'رسالتك',
+      placeholder: 'اكتب رسالة',
+      privacyNote: 'لا يمكن إرسال أرقام الهواتف أو البريد الإلكتروني أو روابط واتساب هنا.',
+      send: 'إرسال',
+      sending: 'جارٍ الإرسال...',
+      errorContact:
+        'لا يمكن مشاركة أرقام الهواتف أو البريد الإلكتروني أو روابط واتساب والتطبيقات الأخرى في المحادثة. احذفها وأرسل مرة أخرى.',
+      errorEmpty: 'اكتب رسالة أولاً.',
+      errorLong: 'اجعل رسالتك أقل من ٢٠٠٠ حرف.',
+      errorTooMany: 'رسائل كثيرة. انتظر دقيقة وحاول مرة أخرى.',
+      errorGeneric: 'تعذّر الإرسال. حاول مرة أخرى.',
+      closedTitle: 'هذه المحادثة مغلقة.',
+      closedBody: 'أغلقت جولد هذه المحادثة. تواصل مع جولد على واتساب إذا احتجت أي شيء آخر.',
+      invalidTitle: 'رابط المحادثة هذا غير صالح.',
+      invalidBody: 'قد يكون ناقصاً، أو حُذفت المحادثة. تواصل مع جولد على واتساب وسنرسل لك رابطاً جديداً.',
       backHome: 'العودة إلى جولد'
     },
     unlockPage: {

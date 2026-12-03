@@ -49,6 +49,29 @@ export function CollapsibleSection({
     }
   }, [storageKey]);
 
+  // A link to this section, or to something in it (an email's "#rental-desk-chats",
+  // a match's chat), opens it for now without changing what is remembered.
+  useEffect(() => {
+    const openForHash = () => {
+      let hash = '';
+      try {
+        hash = decodeURIComponent(window.location.hash.slice(1));
+      } catch {
+        return;
+      }
+      if (!hash) return;
+      const target = document.getElementById(hash);
+      if (target && (hash === id || document.getElementById(`${id}-content`)?.contains(target))) {
+        setOpen(true);
+        // After the opened section has rendered.
+        setTimeout(() => target.scrollIntoView({ block: 'start' }), 50);
+      }
+    };
+    openForHash();
+    window.addEventListener('hashchange', openForHash);
+    return () => window.removeEventListener('hashchange', openForHash);
+  }, [id]);
+
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -60,7 +83,7 @@ export function CollapsibleSection({
   };
 
   return (
-    <section className="mt-10">
+    <section id={id} className="mt-10 scroll-mt-6">
       <h2>
         <button
           type="button"

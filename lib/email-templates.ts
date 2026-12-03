@@ -265,3 +265,132 @@ export function adminNdaSignedEmail(input: {
   );
   return input.pdf ? { ...email, attachments: [input.pdf] } : email;
 }
+
+// ---------------------------------------------------------------------------
+// The owner–broker chat. Each person gets their own private link; the emails
+// never carry the other side's details, only a role and the unit.
+// ---------------------------------------------------------------------------
+
+export function chatUrl(token: string, lang: Lang): string {
+  return `${SITE_URL}/${lang}/chat/${token}`;
+}
+
+type ChatUnit = { propertyType: RentalPropertyTypeValue; location: LocationValue };
+
+const chatUnit = (unit: ChatUnit, lang: Lang) =>
+  `${rentalPropertyTypeLabel(unit.propertyType, lang)} — ${locationLabel(unit.location, lang)}`;
+
+const CHAT_LINK_NOTE: Record<Lang, string> = {
+  en: 'This link is yours alone. Please don’t forward it.',
+  ar: 'هذا الرابط خاص بك وحدك. من فضلك لا تُرسله لأحد.'
+};
+
+/** To the owner and the broker, when staff send a match and its chat opens. */
+export function chatOpenedEmail(input: {
+  to: string;
+  side: 'owner' | 'broker';
+  name: string;
+  token: string;
+  unit: ChatUnit;
+  referenceCode: string;
+}): Email {
+  const open = (lang: Lang) => ({
+    href: chatUrl(input.token, lang),
+    label: lang === 'ar' ? 'افتح المحادثة' : 'Open the chat'
+  });
+  const parts: Record<Lang, Part> =
+    input.side === 'broker'
+      ? {
+          en: {
+            paragraphs: [
+              `Hello ${input.name},`,
+              `GOLD has sent you a unit for your request ${input.referenceCode}: ${chatUnit(input.unit, 'en')}. You can now chat with the owner on GOLD’s site.`,
+              'Your phone number and email stay private, and GOLD’s team can read the chat.'
+            ],
+            action: open('en'),
+            footnote: CHAT_LINK_NOTE.en
+          },
+          ar: {
+            paragraphs: [
+              `مرحباً ${input.name}،`,
+              `أرسلت لك جولد وحدة لطلبك ${input.referenceCode}: ${chatUnit(input.unit, 'ar')}. يمكنك الآن التحدث مع المالك على موقع جولد.`,
+              'رقم هاتفك وبريدك الإلكتروني يبقيان خاصين، ويمكن لفريق جولد قراءة المحادثة.'
+            ],
+            action: open('ar'),
+            footnote: CHAT_LINK_NOTE.ar
+          }
+        }
+      : {
+          en: {
+            paragraphs: [
+              `Hello ${input.name},`,
+              `GOLD has shared your property (${chatUnit(input.unit, 'en')}) with a broker looking for a unit like it. If they have questions, they will write to you in a private chat on GOLD’s site.`,
+              'Your phone number and email stay private, and GOLD’s team can read the chat.'
+            ],
+            action: open('en'),
+            footnote: CHAT_LINK_NOTE.en
+          },
+          ar: {
+            paragraphs: [
+              `مرحباً ${input.name}،`,
+              `شاركت جولد عقارك (${chatUnit(input.unit, 'ar')}) مع وسيط يبحث عن وحدة مثله. إذا كانت لديه أسئلة، سيكتب لك في محادثة خاصة على موقع جولد.`,
+              'رقم هاتفك وبريدك الإلكتروني يبقيان خاصين، ويمكن لفريق جولد قراءة المحادثة.'
+            ],
+            action: open('ar'),
+            footnote: CHAT_LINK_NOTE.ar
+          }
+        };
+  return {
+    to: input.to,
+    ...bilingual('en', parts, {
+      en: input.side === 'broker' ? `Chat with the owner · ${input.referenceCode}` : 'A broker may write to you about your property',
+      ar: input.side === 'broker' ? `تحدّث مع المالك · ${input.referenceCode}` : 'قد يكتب لك وسيط بخصوص عقارك'
+    })
+  };
+}
+
+const CHAT_SENDER_LABEL: Record<'owner' | 'broker' | 'staff', Record<Lang, string>> = {
+  owner: { en: 'the owner', ar: 'المالك' },
+  broker: { en: 'the broker', ar: 'الوسيط' },
+  staff: { en: 'GOLD’s team', ar: 'فريق جولد' }
+};
+
+/** To the owner or broker, when the other side (or GOLD) writes and they aren't on the chat. */
+export function chatMessageEmail(input: {
+  to: string;
+  name: string;
+  token: string;
+  unit: ChatUnit;
+  from: 'owner' | 'broker' | 'staff';
+}): Email {
+  const part = (lang: Lang): Part => ({
+    paragraphs: [
+      lang === 'ar' ? `مرحباً ${input.name}،` : `Hello ${input.name},`,
+      lang === 'ar'
+        ? `لديك رسالة جديدة من ${CHAT_SENDER_LABEL[input.from].ar} بخصوص ${chatUnit(input.unit, 'ar')}.`
+        : `You have a new message from ${CHAT_SENDER_LABEL[input.from].en} about ${chatUnit(input.unit, 'en')}.`
+    ],
+    action: { href: chatUrl(input.token, lang), label: lang === 'ar' ? 'اقرأ ورُدّ' : 'Read and reply' },
+    footnote: lang === 'ar' ? 'رُدّ داخل المحادثة، وليس على هذا البريد.' : 'Reply in the chat, not to this email.'
+  });
+  return {
+    to: input.to,
+    ...bilingual('en', { en: part('en'), ar: part('ar') }, {
+      en: `New message about ${chatUnit(input.unit, 'en')}`,
+      ar: `رسالة جديدة بخصوص ${chatUnit(input.unit, 'ar')}`
+    })
+  };
+}
+
+/** To GOLD staff, when a broker writes about one of GOLD's own units: staff are its owner side. */
+export function adminChatMessageEmail(input: { to: string | string[]; referenceCode: string; unit: ChatUnit }): Email {
+  return adminEmail(
+    input.to,
+    `New chat message · ${input.referenceCode}`,
+    [
+      `The broker on ${input.referenceCode} wrote in the chat about GOLD’s own unit: ${chatUnit(input.unit, 'en')}.`,
+      'Reply as GOLD under Chats on the Rental Desk.'
+    ],
+    { href: `${ADMIN_RENTAL_DESK}#rental-desk-chats`, label: 'Open the Rental Desk' }
+  );
+}

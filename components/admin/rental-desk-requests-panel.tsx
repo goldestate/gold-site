@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { MatchWithListing, RentalRequestWithBroker } from '@/lib/rental-desk-store';
+import type { MatchChatSummary } from '@/lib/chat-store';
 import { formatPrice } from '@/lib/format-price';
 import { LOCATIONS, locationLabel } from '@/lib/property-taxonomy';
 import {
@@ -74,7 +75,63 @@ function scoreBadgeClass(score: number): string {
   return 'bg-white/10 text-white/60';
 }
 
-function MatchRow({ match, onSent }: { match: MatchWithListing; onSent: (matchId: string) => Promise<void> }) {
+/**
+ * A sent match's chat: a link to it under Chats, or, for a match sent before
+ * chats existed, a button that opens one (and emails both sides their links).
+ * Nothing before migration 013 (`chatsByMatch` is null then).
+ */
+function MatchChat({ matchId, chat }: { matchId: string; chat: MatchChatSummary | undefined }) {
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+
+  if (chat) {
+    return (
+      <a
+        href={`#chat-${chat.id}`}
+        className="whitespace-nowrap rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65 transition hover:text-white"
+      >
+        Chat{chat.status === 'closed' ? ' (closed)' : ''} · {chat.messageCount}
+        {chat.unread > 0 ? <span className="text-[#D9B355]"> · {chat.unread} new</span> : null}
+      </a>
+    );
+  }
+
+  const open = async () => {
+    setOpening(true);
+    setError('');
+    const result = await adminFetch('/api/rental-desk/chats', { method: 'POST', body: { matchId } });
+    setOpening(false);
+    if (result.ok) router.refresh();
+    else setError(result.error);
+  };
+
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
+      <button
+        type="button"
+        onClick={open}
+        disabled={opening}
+        className="whitespace-nowrap rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65 transition hover:text-white disabled:opacity-60"
+      >
+        {opening ? 'Opening...' : 'Open chat'}
+      </button>
+      {error ? <span className="text-xs text-red-300">{error}</span> : null}
+    </span>
+  );
+}
+
+function MatchRow({
+  match,
+  onSent,
+  chat,
+  chatsReady
+}: {
+  match: MatchWithListing;
+  onSent: (matchId: string) => Promise<void>;
+  chat: MatchChatSummary | undefined;
+  chatsReady: boolean;
+}) {
   const [isSending, setIsSending] = useState(false);
 
   const handleSend = async () => {
@@ -103,8 +160,11 @@ function MatchRow({ match, onSent }: { match: MatchWithListing; onSent: (matchId
         </div>
       </div>
       {match.sentToBroker ? (
-        <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-white/50">
-          Sent {match.sentAt ? formatDate(match.sentAt) : ''}
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-white/50">
+            Sent {match.sentAt ? formatDate(match.sentAt) : ''}
+          </span>
+          {chatsReady ? <MatchChat matchId={match.id} chat={chat} /> : null}
         </span>
       ) : (
         <button
@@ -131,7 +191,8 @@ function RequestCard({
   nda,
   onSent,
   selected,
-  onToggle
+  onToggle,
+  chatsByMatch
 }: {
   request: RentalRequestWithBroker;
   matches: MatchWithListing[];
@@ -139,6 +200,7 @@ function RequestCard({
   onSent: (matchId: string) => Promise<void>;
   selected: boolean;
   onToggle: () => void;
+  chatsByMatch: Record<string, MatchChatSummary> | null;
 }) {
   const router = useRouter();
   const [showMatches, setShowMatches] = useState(false);
@@ -269,7 +331,8 @@ function RequestCard({
         <div className="mt-3 rounded-[1rem] border border-red-400/30 bg-red-400/10 p-4">
           <p className="text-sm text-white/85">
             Delete {request.referenceCode} for good? Its matches
-            {nda ? (nda.status === 'signed' ? ' and its signed agreement' : ' and its agreement') : ''} go too. This
+            {nda ? (nda.status === 'signed' ? ', their chats and its signed agreement' : ', their chats and its agreement') : ' and their chats'}{' '}
+            go too. This
             can&rsquo;t be undone.
           </p>
           {deleteError ? <p className="mt-2 text-sm text-red-300">{deleteError}</p> : null}
@@ -300,7 +363,13 @@ function RequestCard({
       {showMatches && matches.length > 0 ? (
         <div className="mt-3 space-y-2">
           {visibleMatches.map((match) => (
-            <MatchRow key={match.id} match={match} onSent={onSent} />
+            <MatchRow
+              key={match.id}
+              match={match}
+              onSent={onSent}
+              chat={chatsByMatch?.[match.id]}
+              chatsReady={chatsByMatch !== null}
+            />
           ))}
           {hiddenCount > 0 ? (
             <p className="text-xs text-white/40">+{hiddenCount} more match{hiddenCount === 1 ? '' : 'es'}</p>
@@ -314,12 +383,15 @@ function RequestCard({
 export function RentalDeskRequestsPanel({
   requests,
   matchesByRequest,
-  ndas
+  ndas,
+  chatsByMatch
 }: {
   requests: RentalRequestWithBroker[];
   matchesByRequest: Record<string, MatchWithListing[]>;
   /** Agreements by request id. */
   ndas: Record<string, NdaSummary>;
+  /** Chats by match id; null before migration 013, when there are none. */
+  chatsByMatch: Record<string, MatchChatSummary> | null;
 }) {
   const router = useRouter();
   const [error, setError] = useState('');
@@ -517,6 +589,7 @@ export function RentalDeskRequestsPanel({
           onSent={handleMarkSent}
           selected={selected.has(request.id)}
           onToggle={() => toggle(request.id)}
+          chatsByMatch={chatsByMatch}
         />
       ))}
 
