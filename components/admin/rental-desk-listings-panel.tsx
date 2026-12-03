@@ -7,8 +7,10 @@ import type { RentalListingWithOwner } from '@/lib/rental-desk-store';
 import { formatPrice } from '@/lib/format-price';
 import { LOCATIONS, locationLabel } from '@/lib/property-taxonomy';
 import {
+  DEAL_TYPES,
   RENTAL_LISTING_STATUSES,
   RENTAL_PROPERTY_TYPES,
+  dealTypeLabel,
   rentalPropertyTypeLabel,
   type RentalListingStatusValue
 } from '@/lib/rental-taxonomy';
@@ -30,6 +32,11 @@ import {
 
 /** Newest first; older listings wait behind "Show more" so the page stays short. */
 const FIRST_LISTINGS = 5;
+
+/** Exact, unlike formatPrice, which rounds millions to one decimal. */
+function egp(amount: number): string {
+  return `EGP ${amount.toLocaleString('en-US')}`;
+}
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -101,10 +108,13 @@ function ListingCard({
     setDeleteError(result.error);
   };
 
+  const resale = listing.dealType === 'resale';
   const facts = [
+    dealTypeLabel(listing.dealType, 'en'),
     rentalPropertyTypeLabel(listing.propertyType, 'en'),
-    locationLabel(listing.location, 'en'),
-    formatPrice(listing.price, 'en'),
+    listing.compoundName ? `${listing.compoundName}, ${locationLabel(listing.location, 'en')}` : locationLabel(listing.location, 'en'),
+    resale ? `Total ${formatPrice(listing.price, 'en')}` : formatPrice(listing.price, 'en'),
+    listing.area ? `${listing.area} m²` : null,
     listing.bedrooms ? `${listing.bedrooms} bed` : null,
     listing.furnished === null ? null : listing.furnished ? 'Furnished' : 'Unfurnished',
     `Added ${formatDate(listing.createdAt)}`
@@ -140,6 +150,7 @@ function ListingCard({
             <a href={`tel:${listing.owner.phone}`} className="text-xs text-white/50 hover:text-[#D9B355]">
               {listing.owner.phone}
             </a>
+            {listing.code ? <div className="mt-0.5 text-xs text-white/60">Code: {listing.code}</div> : null}
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
@@ -251,11 +262,34 @@ function ListingCard({
               <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Added</dt>
               <dd className="mt-1 text-white/80">{formatDate(listing.createdAt)}</dd>
             </div>
-            <div>
-              <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Available from</dt>
-              <dd className="mt-1 text-white/80">{listing.availableFrom ? formatDate(listing.availableFrom) : 'Now'}</dd>
-            </div>
+            {resale ? (
+              <>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Down payment</dt>
+                  <dd className="mt-1 text-white/80">{listing.downPayment !== null ? egp(listing.downPayment) : '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Remaining</dt>
+                  <dd className="mt-1 text-white/80">{listing.remainingAmount !== null ? egp(listing.remainingAmount) : '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Total price</dt>
+                  <dd className="mt-1 text-white/80">{egp(listing.price)}</dd>
+                </div>
+              </>
+            ) : (
+              <div>
+                <dt className="text-xs uppercase tracking-[0.14em] text-white/40">Available from</dt>
+                <dd className="mt-1 text-white/80">{listing.availableFrom ? formatDate(listing.availableFrom) : 'Now'}</dd>
+              </div>
+            )}
           </dl>
+          {listing.description ? (
+            <div>
+              <div className="text-xs uppercase tracking-[0.14em] text-white/40">Description</div>
+              <p dir="auto" className="mt-1 whitespace-pre-line text-sm text-white/80">{listing.description}</p>
+            </div>
+          ) : null}
           {listing.photos.length > 0 ? (
             <div className="grid grid-cols-3 gap-2">
               {listing.photos.map((url, index) => (
@@ -274,8 +308,17 @@ function ListingCard({
   );
 }
 
-type ListingFilters = { search: string; status: string; location: string; type: string; agreement: string; source: string };
-const NO_LISTING_FILTERS: ListingFilters = { search: '', status: ALL, location: ALL, type: ALL, agreement: ALL, source: ALL };
+type ListingFilters = {
+  search: string;
+  status: string;
+  /** Missing from filters saved before resale listings existed: read as "both". */
+  deal?: string;
+  location: string;
+  type: string;
+  agreement: string;
+  source: string;
+};
+const NO_LISTING_FILTERS: ListingFilters = { search: '', status: ALL, deal: ALL, location: ALL, type: ALL, agreement: ALL, source: ALL };
 
 /** What a submission's agreement filter compares against. */
 export function agreementState(nda: NdaSummary | undefined): string {
@@ -310,6 +353,7 @@ export function RentalDeskListingsPanel({
   const filtered = listings.filter(
     (listing) =>
       (!filters.status || listing.status === filters.status) &&
+      (!filters.deal || listing.dealType === filters.deal) &&
       (!filters.location || listing.location === filters.location) &&
       (!filters.type || listing.propertyType === filters.type) &&
       (!filters.agreement || agreementState(ndas[listing.id]) === filters.agreement) &&
@@ -319,13 +363,17 @@ export function RentalDeskListingsPanel({
         [
           listing.owner.name,
           listing.owner.phone,
+          listing.code ?? '',
+          listing.compoundName ?? '',
           locationLabel(listing.location, 'en'),
           rentalPropertyTypeLabel(listing.propertyType, 'en'),
           String(listing.price)
         ].join(' ')
       )
   );
-  const filtering = Boolean(filters.search || filters.status || filters.location || filters.type || filters.agreement || filters.source);
+  const filtering = Boolean(
+    filters.search || filters.status || filters.deal || filters.location || filters.type || filters.agreement || filters.source
+  );
   const shown = useShowMore(filtered, FIRST_LISTINGS);
 
   // Owners' listings only, and only those the filters show: nobody a filter
@@ -353,14 +401,21 @@ export function RentalDeskListingsPanel({
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-[1.5rem] border border-white/10 bg-white/[0.03] p-4">
-        <FilterSearch value={filters.search} onChange={(value) => set({ search: value })} placeholder="Search by owner or phone" />
+        <FilterSearch value={filters.search} onChange={(value) => set({ search: value })} placeholder="Search by owner, phone, code or compound" />
         <FilterChips
           label="Listing status"
           options={countOptions(listings, RENTAL_LISTING_STATUSES, (listing) => listing.status)}
           value={filters.status}
           onChange={(value) => set({ status: value })}
         />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <FilterSelect
+            label="Rental or resale"
+            value={filters.deal ?? ALL}
+            onChange={(value) => set({ deal: value })}
+            options={countOptions(listings, DEAL_TYPES.map((item) => ({ value: item.value, label: item.en })), (listing) => listing.dealType)}
+            anyLabel="Both"
+          />
           <FilterSelect
             label="Location"
             value={filters.location}

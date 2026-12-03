@@ -31,6 +31,9 @@ type RentalRequestPayload = {
   moveInDate?: string;
   rentalPeriod?: RentalPeriodValue;
   notes?: string;
+  // The website asks for these; the app doesn't send them yet.
+  compoundName?: string;
+  code?: string;
   /** The language the form was filled in. The app doesn't send it yet. */
   locale?: 'en' | 'ar';
 };
@@ -58,6 +61,8 @@ function isValidBody(body: unknown): body is RentalRequestPayload {
     (value.moveInDate === undefined || typeof value.moveInDate === 'string') &&
     (value.rentalPeriod === undefined || isRentalPeriod(value.rentalPeriod)) &&
     (value.notes === undefined || typeof value.notes === 'string') &&
+    (value.compoundName === undefined || (typeof value.compoundName === 'string' && value.compoundName.trim().length <= 120)) &&
+    (value.code === undefined || (typeof value.code === 'string' && value.code.trim().length <= 60)) &&
     (value.locale === undefined || value.locale === 'en' || value.locale === 'ar')
   );
 }
@@ -106,7 +111,9 @@ export async function POST(request: NextRequest) {
       furnished: body.furnished,
       moveInDate: body.moveInDate,
       rentalPeriod: body.rentalPeriod,
-      notes: body.notes
+      notes: body.notes,
+      compoundName: body.compoundName,
+      code: body.code
     });
 
     const email = isEmailShaped(body.email) ? body.email.trim() : null;
@@ -142,7 +149,11 @@ export async function POST(request: NextRequest) {
         dealType: rentalRequest.dealType,
         propertyType: body.propertyType,
         location: body.location,
-        referenceCode: rentalRequest.referenceCode
+        referenceCode: rentalRequest.referenceCode,
+        details: [
+          body.code?.trim() ? `Code: ${body.code.trim()}` : null,
+          body.compoundName?.trim() ? `Compound: ${body.compoundName.trim()}` : null
+        ].filter((line): line is string => Boolean(line))
       })
     );
 

@@ -4,8 +4,9 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { useState } from 'react';
 import type { SiteCopy } from '@/lib/site-content';
 import { LOCATIONS } from '@/lib/property-taxonomy';
-import { RENTAL_PROPERTY_TYPES } from '@/lib/rental-taxonomy';
+import { RENTAL_PROPERTY_TYPES, type DealTypeValue } from '@/lib/rental-taxonomy';
 import { useRouter } from '@/i18n/navigation';
+import { DealTypeField } from './deal-type-field';
 import { GMark } from './gmark';
 import { GoldSelect, type GoldSelectOption } from './gold-select';
 import { SectionTitle, SurfaceShell, ArrowIcon } from './section-ui';
@@ -27,12 +28,20 @@ type FormState = {
   phone: string;
   whatsapp: string;
   email: string;
+  dealType: DealTypeValue;
   propertyType: string;
   location: string;
+  compoundName: string;
+  code: string;
+  /** A rental's monthly rent. */
   price: string;
-  bedrooms: string;
+  /** m²: optional for a rental, the total area of a resale. */
+  area: string;
+  downPayment: string;
+  remaining: string;
   furnished: '' | 'yes' | 'no';
   availableFrom: string;
+  description: string;
 };
 
 const emptyForm: FormState = {
@@ -40,13 +49,26 @@ const emptyForm: FormState = {
   phone: '',
   whatsapp: '',
   email: '',
+  dealType: 'rental',
   propertyType: '',
   location: '',
+  compoundName: '',
+  code: '',
   price: '',
-  bedrooms: '',
+  area: '',
+  downPayment: '',
+  remaining: '',
   furnished: '',
-  availableFrom: ''
+  availableFrom: '',
+  description: ''
 };
+
+/** A typed amount, or null when it's empty or not a number of zero or more. */
+function amount(value: string): number | null {
+  if (!value.trim()) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
 
 /**
  * Phone numbers and email addresses read left to right even on Arabic pages
@@ -64,7 +86,8 @@ function Field({
   error,
   isRtl,
   type = 'text',
-  placeholder
+  placeholder,
+  maxLength
 }: {
   label: string;
   value: string;
@@ -73,15 +96,18 @@ function Field({
   isRtl: boolean;
   type?: string;
   placeholder?: string;
+  maxLength?: number;
 }) {
   return (
     <label className="block">
       <span className={labelClass}>{label}</span>
       <input
         type={type}
+        min={type === 'number' ? 0 : undefined}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        maxLength={maxLength}
         dir={fieldDirection(isRtl, placeholder)}
         className={`${inputClass} ${error ? 'border-red-400/70' : 'border-white/[0.12]'}`}
       />
@@ -144,6 +170,18 @@ export function ListPropertySection({
   const [submitted, setSubmitted] = useState(false);
 
   const isUploading = photos.some((photo) => photo.status === 'uploading');
+  const isRental = form.dealType === 'rental';
+  const downPayment = amount(form.downPayment);
+  const remaining = amount(form.remaining);
+  const totalPrice =
+    downPayment !== null && remaining !== null
+      ? copy.totalPrice.replace(
+          '{price}',
+          locale === 'ar'
+            ? `${(downPayment + remaining).toLocaleString('ar-EG')} جنيه`
+            : `EGP ${(downPayment + remaining).toLocaleString('en-US')}`
+        )
+      : null;
 
   const update = (field: keyof FormState, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -206,10 +244,16 @@ export function ListPropertySection({
     if (!/^[+()0-9\s-]{7,}$/.test(form.phone.trim())) nextErrors.phone = copy.errors.phone;
     if (!form.propertyType) nextErrors.propertyType = copy.errors.propertyType;
     if (!form.location) nextErrors.location = copy.errors.location;
+    if (!form.code.trim()) nextErrors.code = copy.errors.code;
     // Required here, so the confirmation and the agreement have somewhere to go.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = copy.errors.email;
-    const parsedPrice = Number(form.price);
-    if (!form.price || Number.isNaN(parsedPrice) || parsedPrice < 0) nextErrors.price = copy.errors.price;
+    if (isRental) {
+      if (amount(form.price) === null) nextErrors.price = copy.errors.price;
+    } else {
+      if (downPayment === null) nextErrors.downPayment = copy.errors.downPayment;
+      if (remaining === null) nextErrors.remaining = copy.errors.remaining;
+      if (!amount(form.area)) nextErrors.area = copy.errors.totalArea;
+    }
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -243,12 +287,22 @@ export function ListPropertySection({
           whatsapp: form.whatsapp.trim() || undefined,
           email: form.email.trim() || undefined,
           locale,
+          dealType: form.dealType,
           propertyType: form.propertyType,
           location: form.location,
-          price: Number(form.price),
-          bedrooms: form.bedrooms ? Number(form.bedrooms) : undefined,
-          furnished: form.furnished ? form.furnished === 'yes' : undefined,
-          availableFrom: form.availableFrom || undefined,
+          compoundName: form.compoundName.trim() || undefined,
+          code: form.code.trim(),
+          area: amount(form.area) ?? undefined,
+          description: form.description.trim() || undefined,
+          // A resale's total is worked out from these two by the server. The
+          // rental-only fields stay out of a resale, whatever was picked before switching.
+          ...(isRental
+            ? {
+                price: Number(form.price),
+                furnished: form.furnished ? form.furnished === 'yes' : undefined,
+                availableFrom: form.availableFrom || undefined
+              }
+            : { downPayment: downPayment ?? 0, remainingAmount: remaining ?? 0 }),
           photos: uploadedPhotos
         })
       });
@@ -332,13 +386,43 @@ export function ListPropertySection({
                   {copy.listingSectionTitle}
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <DealTypeField name="listingDealType" label={copy.dealTypeLabel} value={form.dealType} onChange={(v) => update('dealType', v)} locale={locale} />
                   <SelectField label={copy.propertyTypeLabel} value={form.propertyType} onChange={(v) => update('propertyType', v)} error={errors.propertyType} isRtl={isRtl} placeholder={chooseLabel} options={[...RENTAL_PROPERTY_TYPES.map((item) => ({ value: item.value, label: item[locale] }))]} />
                   <SelectField label={copy.locationLabel} value={form.location} onChange={(v) => update('location', v)} error={errors.location} isRtl={isRtl} placeholder={chooseLabel} options={[...LOCATIONS.map((item) => ({ value: item.value, label: item[locale] }))]} />
-                  <Field label={copy.priceLabel} type="number" value={form.price} onChange={(v) => update('price', v)} error={errors.price} isRtl={isRtl} />
-                  <Field label={copy.bedroomsLabel} type="number" value={form.bedrooms} onChange={(v) => update('bedrooms', v)} isRtl={isRtl} />
-                  <SelectField label={copy.furnishedLabel} value={form.furnished} onChange={(v) => update('furnished', v as FormState['furnished'])} isRtl={isRtl} placeholder={chooseLabel} options={[{ value: 'yes', label: copy.furnishedYes }, { value: 'no', label: copy.furnishedNo }]} />
-                  <Field label={copy.availableFromLabel} type="date" value={form.availableFrom} onChange={(v) => update('availableFrom', v)} isRtl={isRtl} />
+                  <Field label={copy.compoundNameLabel} value={form.compoundName} onChange={(v) => update('compoundName', v)} isRtl={isRtl} maxLength={120} />
+                  <Field label={copy.codeLabel} value={form.code} onChange={(v) => update('code', v)} error={errors.code} isRtl={isRtl} maxLength={60} />
+                  {isRental ? (
+                    <>
+                      <Field label={copy.priceLabel} type="number" value={form.price} onChange={(v) => update('price', v)} error={errors.price} isRtl={isRtl} />
+                      <Field label={copy.areaLabel} type="number" value={form.area} onChange={(v) => update('area', v)} isRtl={isRtl} />
+                      <SelectField label={copy.furnishedLabel} value={form.furnished} onChange={(v) => update('furnished', v as FormState['furnished'])} isRtl={isRtl} placeholder={chooseLabel} options={[{ value: 'yes', label: copy.furnishedYes }, { value: 'no', label: copy.furnishedNo }]} />
+                      <Field label={copy.availableFromLabel} type="date" value={form.availableFrom} onChange={(v) => update('availableFrom', v)} isRtl={isRtl} />
+                    </>
+                  ) : (
+                    <>
+                      <Field label={copy.downPaymentLabel} type="number" value={form.downPayment} onChange={(v) => update('downPayment', v)} error={errors.downPayment} isRtl={isRtl} />
+                      <Field label={copy.remainingLabel} type="number" value={form.remaining} onChange={(v) => update('remaining', v)} error={errors.remaining} isRtl={isRtl} />
+                      <Field label={copy.totalAreaLabel} type="number" value={form.area} onChange={(v) => update('area', v)} error={errors.area} isRtl={isRtl} />
+                      {totalPrice ? (
+                        <p aria-live="polite" className="self-end pb-3.5 text-sm font-medium text-[#D9B355]">
+                          {totalPrice}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                 </div>
+                <label className="mt-4 block">
+                  <span className={labelClass}>{copy.descriptionLabel}</span>
+                  <textarea
+                    value={form.description}
+                    onChange={(event) => update('description', event.target.value)}
+                    rows={4}
+                    maxLength={2000}
+                    placeholder={copy.descriptionPlaceholder}
+                    dir={isRtl ? 'rtl' : 'ltr'}
+                    className={`${inputClass} border-white/[0.12]`}
+                  />
+                </label>
               </div>
 
               <div>

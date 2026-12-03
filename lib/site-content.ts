@@ -1,6 +1,7 @@
 import type { Locale } from '@/i18n/routing';
 
-type PriceBucket = { label: string; max: number };
+/** A budget choice in the home search. Either end can be open. */
+type PriceBucket = { label: string; min?: number; max?: number };
 
 export type SiteCopy = {
   seo: {
@@ -28,6 +29,8 @@ export type SiteCopy = {
         budgetLabel: string;
         anyBudget: string;
         priceBuckets: PriceBucket[];
+        /** Shown in place of priceBuckets when the search is for a rental. */
+        rentBuckets: PriceBucket[];
         submit: string;
       };
       statLabel1: string;
@@ -255,6 +258,9 @@ export type SiteCopy = {
     moveInDateLabel: string;
     rentalPeriodLabel: string;
     rentalPeriodAny: string;
+    compoundNameLabel: string;
+    /** A code GOLD agrees with its partner companies; required. */
+    codeLabel: string;
     notesLabel: string;
     submit: string;
     submitting: string;
@@ -267,6 +273,7 @@ export type SiteCopy = {
       phone: string;
       propertyType: string;
       location: string;
+      code: string;
       email: string;
       generic: string;
     };
@@ -281,10 +288,24 @@ export type SiteCopy = {
     phone: string;
     whatsapp: string;
     email: string;
+    /** Rental or resale. */
+    dealTypeLabel: string;
     propertyTypeLabel: string;
     locationLabel: string;
+    compoundNameLabel: string;
+    /** A code GOLD agrees with its partner companies; required. */
+    codeLabel: string;
     priceLabel: string;
-    bedroomsLabel: string;
+    /** A rental's area, optional. */
+    areaLabel: string;
+    /** A resale's area, required. */
+    totalAreaLabel: string;
+    downPaymentLabel: string;
+    remainingLabel: string;
+    /** Under a resale's amounts; "{price}" is their sum. */
+    totalPrice: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
     furnishedLabel: string;
     furnishedYes: string;
     furnishedNo: string;
@@ -301,7 +322,11 @@ export type SiteCopy = {
       phone: string;
       propertyType: string;
       location: string;
+      code: string;
       price: string;
+      downPayment: string;
+      remaining: string;
+      totalArea: string;
       photos: string;
       email: string;
       generic: string;
@@ -427,6 +452,21 @@ const priceBucketsEn: PriceBucket[] = [
   { label: 'EGP 100M+', max: 500_000_000 }
 ];
 
+// Rent is quoted per night or per month, so its choices are far smaller.
+const rentBucketsEn: PriceBucket[] = [
+  { label: 'EGP 1,000 – 5,000', min: 1_000, max: 5_000 },
+  { label: 'Up to EGP 10,000', max: 10_000 },
+  { label: 'Up to EGP 20,000', max: 20_000 },
+  { label: 'More than EGP 20,000', min: 20_000 }
+];
+
+const rentBucketsAr: PriceBucket[] = [
+  { label: '1,000 – 5,000 جنيه', min: 1_000, max: 5_000 },
+  { label: 'حتى 10,000 جنيه', max: 10_000 },
+  { label: 'حتى 20,000 جنيه', max: 20_000 },
+  { label: 'أكثر من 20,000 جنيه', min: 20_000 }
+];
+
 const priceBucketsAr: PriceBucket[] = [
   { label: 'حتى 10 مليون جنيه', max: 10_000_000 },
   { label: 'حتى 20 مليون جنيه', max: 20_000_000 },
@@ -466,6 +506,7 @@ export const siteCopy: Record<Locale, SiteCopy> = {
           budgetLabel: 'Budget',
           anyBudget: 'Any budget',
           priceBuckets: priceBucketsEn,
+          rentBuckets: rentBucketsEn,
           submit: 'Search Properties'
         },
         statLabel1: 'Founded',
@@ -529,7 +570,7 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         },
         ownerCard: {
           title: 'For Property Owners',
-          body: 'List your property for rent and our team will review it, then match it with brokers looking for exactly that.',
+          body: 'List your property for rent or resale and our team will review it, then match it with brokers looking for exactly that.',
           cta: 'List Your Property'
         }
       }
@@ -753,6 +794,8 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       moveInDateLabel: 'Move-in date',
       rentalPeriodLabel: 'Rental period',
       rentalPeriodAny: 'Any',
+      compoundNameLabel: 'Compound name (optional)',
+      codeLabel: 'Code',
       notesLabel: 'Notes (optional)',
       submit: 'Submit Request',
       submitting: 'Submitting...',
@@ -765,13 +808,14 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         phone: 'Please enter a valid phone number.',
         propertyType: 'Please select a property type.',
         location: 'Please select a location.',
+        code: 'Please enter the code.',
         email: 'Enter your email for the confirmation and the agreement.',
         generic: 'We could not submit your request right now. Please try again later.'
       }
     },
     listPropertyPage: {
       eyebrow: 'Rental Desk / For Owners',
-      title: 'List Your Property for Rent',
+      title: 'List Your Property for Rent or Resale',
       intro: 'Add your property to our rental desk and our team will review it, then match it with brokers looking for exactly that.',
       ownerSectionTitle: 'Your details',
       listingSectionTitle: 'Property details',
@@ -779,10 +823,19 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       phone: 'Phone',
       whatsapp: 'WhatsApp (optional)',
       email: 'Email',
+      dealTypeLabel: 'Listing type',
       propertyTypeLabel: 'Property type',
       locationLabel: 'Location',
+      compoundNameLabel: 'Compound name (optional)',
+      codeLabel: 'Code',
       priceLabel: 'Monthly rent (EGP)',
-      bedroomsLabel: 'Bedrooms',
+      areaLabel: 'Area in m² (optional)',
+      totalAreaLabel: 'Total area (m²)',
+      downPaymentLabel: 'Down payment (EGP)',
+      remainingLabel: 'Remaining amount (EGP)',
+      totalPrice: 'Total price: {price}',
+      descriptionLabel: 'Description (optional)',
+      descriptionPlaceholder: 'Finishing, view, floor, and anything else a broker should know.',
       furnishedLabel: 'Furnished',
       furnishedYes: 'Furnished',
       furnishedNo: 'Unfurnished',
@@ -799,7 +852,11 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         phone: 'Please enter a valid phone number.',
         propertyType: 'Please select a property type.',
         location: 'Please select a location.',
+        code: 'Please enter the code.',
         price: 'Please enter a valid monthly rent.',
+        downPayment: 'Please enter the down payment.',
+        remaining: 'Please enter the remaining amount (0 if it is fully paid).',
+        totalArea: 'Please enter the total area in m².',
         photos: 'Please upload at least one photo.',
         email: 'Enter your email for the confirmation and the agreement.',
         generic: 'We could not submit your listing right now. Please try again later.'
@@ -904,6 +961,7 @@ export const siteCopy: Record<Locale, SiteCopy> = {
           budgetLabel: 'الميزانية',
           anyBudget: 'أي سعر',
           priceBuckets: priceBucketsAr,
+          rentBuckets: rentBucketsAr,
           submit: 'ابحث عن عقارات'
         },
         statLabel1: 'التأسيس',
@@ -966,8 +1024,8 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         },
         ownerCard: {
           title: 'لملاك العقارات',
-          body: 'أضف عقارك للإيجار وسيراجعه فريقنا، ثم يطابقه مع وسطاء يبحثون عن نفس المواصفات بالضبط.',
-          cta: 'أضف عقارك للإيجار'
+          body: 'أضف عقارك للإيجار أو لإعادة البيع وسيراجعه فريقنا، ثم يطابقه مع وسطاء يبحثون عن نفس المواصفات بالضبط.',
+          cta: 'أضف عقارك'
         }
       }
     },
@@ -1194,6 +1252,8 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       moveInDateLabel: 'تاريخ الانتقال',
       rentalPeriodLabel: 'مدة الإيجار',
       rentalPeriodAny: 'أي مدة',
+      compoundNameLabel: 'اسم الكمبوند (اختياري)',
+      codeLabel: 'الكود',
       notesLabel: 'ملاحظات (اختياري)',
       submit: 'إرسال الطلب',
       submitting: 'جار الإرسال...',
@@ -1206,13 +1266,14 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         phone: 'من فضلك أدخل رقم هاتف صحيح.',
         propertyType: 'من فضلك اختر نوع العقار.',
         location: 'من فضلك اختر الموقع.',
+        code: 'من فضلك أدخل الكود.',
         email: 'أدخل بريدك الإلكتروني لتصلك رسالة التأكيد والاتفاقية.',
         generic: 'تعذر إرسال طلبك الآن. حاول مرة أخرى لاحقاً.'
       }
     },
     listPropertyPage: {
       eyebrow: 'مكتب الإيجارات / للملاك',
-      title: 'أضف عقارك للإيجار',
+      title: 'أضف عقارك للإيجار أو لإعادة البيع',
       intro: 'أضف عقارك إلى مكتب الإيجارات لدينا وسيراجعه فريقنا، ثم يطابقه مع وسطاء يبحثون عن نفس المواصفات بالضبط.',
       ownerSectionTitle: 'بياناتك',
       listingSectionTitle: 'تفاصيل العقار',
@@ -1220,10 +1281,19 @@ export const siteCopy: Record<Locale, SiteCopy> = {
       phone: 'رقم الهاتف',
       whatsapp: 'واتساب (اختياري)',
       email: 'البريد الإلكتروني',
+      dealTypeLabel: 'نوع العرض',
       propertyTypeLabel: 'نوع العقار',
       locationLabel: 'الموقع',
+      compoundNameLabel: 'اسم الكمبوند (اختياري)',
+      codeLabel: 'الكود',
       priceLabel: 'الإيجار الشهري (جنيه)',
-      bedroomsLabel: 'غرف النوم',
+      areaLabel: 'المساحة بالمتر المربع (اختياري)',
+      totalAreaLabel: 'المساحة الإجمالية (م²)',
+      downPaymentLabel: 'المقدم (جنيه)',
+      remainingLabel: 'المبلغ المتبقي (جنيه)',
+      totalPrice: 'السعر الإجمالي: {price}',
+      descriptionLabel: 'الوصف (اختياري)',
+      descriptionPlaceholder: 'التشطيب، الإطلالة، الدور، وأي شيء آخر يهم الوسيط معرفته.',
       furnishedLabel: 'مفروش',
       furnishedYes: 'مفروش',
       furnishedNo: 'غير مفروش',
@@ -1240,7 +1310,11 @@ export const siteCopy: Record<Locale, SiteCopy> = {
         phone: 'من فضلك أدخل رقم هاتف صحيح.',
         propertyType: 'من فضلك اختر نوع العقار.',
         location: 'من فضلك اختر الموقع.',
+        code: 'من فضلك أدخل الكود.',
         price: 'من فضلك أدخل إيجاراً شهرياً صحيحاً.',
+        downPayment: 'من فضلك أدخل المقدم.',
+        remaining: 'من فضلك أدخل المبلغ المتبقي (0 إذا كان مدفوعاً بالكامل).',
+        totalArea: 'من فضلك أدخل المساحة الإجمالية بالمتر المربع.',
         photos: 'من فضلك ارفع صورة واحدة على الأقل.',
         email: 'أدخل بريدك الإلكتروني لتصلك رسالة التأكيد والاتفاقية.',
         generic: 'تعذر إرسال عرضك الآن. حاول مرة أخرى لاحقاً.'
