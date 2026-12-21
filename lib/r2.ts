@@ -60,6 +60,30 @@ function objectUrl(bucket: string, key: string): string {
   return `${config.endpoint}/${bucket}/${key.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+/**
+ * Signs with aws4fetch but sends with fetch directly. aws4fetch hands fetch a
+ * Request, and inside a page or API request Next's fetch wrapper rebuilds that
+ * Request with its body as a stream: no Content-Length, which R2 refuses with
+ * 411 MissingContentLength. Passing the bytes themselves keeps the length.
+ * no-store: Next would otherwise keep GETs (lists, downloads) in its cache.
+ * Retries what R2 or the network fails on its side, as aws4fetch did.
+ */
+async function r2Fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: Uint8Array } = {}): Promise<Response> {
+  const aws = client().client;
+  // Node's fetch takes bytes as they are; the DOM typings don't list Uint8Array.
+  const body = init.body as unknown as BodyInit | undefined;
+  for (let attempt = 1; ; attempt += 1) {
+    const signed = await aws.sign(url, { method: init.method ?? 'GET', headers: init.headers, body });
+    try {
+      const res = await fetch(signed.url, { method: signed.method, headers: signed.headers, body, cache: 'no-store' });
+      if (res.status < 500 || attempt === 3) return res;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+  }
+}
+
 async function failure(action: string, res: Response): Promise<Error> {
   const detail = await res.text().catch(() => '');
   return new Error(`R2 ${action} failed (${res.status}): ${detail.slice(0, 300)}`);
@@ -74,21 +98,20 @@ export async function r2Put(
 ): Promise<void> {
   const headers: Record<string, string> = { 'Content-Type': contentType };
   if (cacheControl) headers['Cache-Control'] = cacheControl;
-  // Node's fetch takes bytes as they are; the DOM typings don't list Uint8Array.
-  const res = await client().client.fetch(objectUrl(bucket, key), { method: 'PUT', body: body as unknown as BodyInit, headers });
+  const res = await r2Fetch(objectUrl(bucket, key), { method: 'PUT', body, headers });
   if (!res.ok) throw await failure(`upload of ${key}`, res);
 }
 
 /** The object's bytes, or null when there is no such object. */
 export async function r2Get(bucket: string, key: string): Promise<Uint8Array | null> {
-  const res = await client().client.fetch(objectUrl(bucket, key));
+  const res = await r2Fetch(objectUrl(bucket, key));
   if (res.status === 404) return null;
   if (!res.ok) throw await failure(`download of ${key}`, res);
   return new Uint8Array(await res.arrayBuffer());
 }
 
 export async function r2Exists(bucket: string, key: string): Promise<boolean> {
-  const res = await client().client.fetch(objectUrl(bucket, key), { method: 'HEAD' });
+  const res = await r2Fetch(objectUrl(bucket, key), { method: 'HEAD' });
   if (res.status === 404) return false;
   if (!res.ok) throw await failure(`check of ${key}`, res);
   return true;
@@ -96,7 +119,7 @@ export async function r2Exists(bucket: string, key: string): Promise<boolean> {
 
 /** Deleting something that isn't there counts as done. */
 export async function r2Delete(bucket: string, key: string): Promise<void> {
-  const res = await client().client.fetch(objectUrl(bucket, key), { method: 'DELETE' });
+  const res = await r2Fetch(objectUrl(bucket, key), { method: 'DELETE' });
   if (!res.ok && res.status !== 404) throw await failure(`delete of ${key}`, res);
 }
 
@@ -118,7 +141,7 @@ function tag(xml: string, name: string): string | null {
 
 /** Every object whose key starts with the prefix, however many pages that takes. */
 export async function r2List(bucket: string, prefix: string): Promise<R2Object[]> {
-  const { config, client: aws } = client();
+  const { config } = client();
   const objects: R2Object[] = [];
   let token: string | null = null;
   // 1,000 per page: a ceiling of 200,000 objects, far past anything GOLD stores.
@@ -128,7 +151,7 @@ export async function r2List(bucket: string, prefix: string): Promise<R2Object[]
     url.searchParams.set('prefix', prefix);
     url.searchParams.set('max-keys', '1000');
     if (token) url.searchParams.set('continuation-token', token);
-    const res = await aws.fetch(url.toString());
+    const res = await r2Fetch(url.toString());
     if (!res.ok) throw await failure(`listing of ${prefix}`, res);
     const xml = await res.text();
     for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
