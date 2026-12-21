@@ -4,6 +4,7 @@ import {
   NDA_FOLDER,
   PHOTO_CACHE_CONTROL,
   cloudflarePhotoUrl,
+  forgetPhotoList,
   listSupabaseFiles,
   photoDatesKey,
   photoLocation,
@@ -157,7 +158,9 @@ export type MoveStatus = {
 export async function readMoveStatus(): Promise<MoveStatus> {
   const r2 = r2Config();
   const [files, links] = await Promise.all([sourceFiles(), supabaseLinks()]);
-  const copied = r2 ? await copiedFiles(r2) : new Map<string, number>();
+  // With nothing left on Supabase there is nothing to compare, so skip listing
+  // every file on R2 (seconds of round trips on each visit to the page).
+  const copied = r2 && (files.length > 0 || links.size > 0) ? await copiedFiles(r2) : new Map<string, number>();
   const present = new Set(files.map(keyOf));
   const broken = [...links].filter((key) => !present.has(key) && !copied.has(key)).length;
   return {
@@ -222,6 +225,7 @@ export async function copyBatch(limit = 30): Promise<CopyResult> {
   }
 
   const done = batch.length - failed.length;
+  if (done > 0) forgetPhotoList();
   return { copied: done, failed, left: todo.length - done };
 }
 
@@ -281,6 +285,7 @@ export async function cleanupBatch(limit = 200): Promise<CleanupResult> {
     const { error } = await supabase.storage.from(folder).remove(paths);
     if (error) throw error;
   }
+  if (batch.length > 0) forgetPhotoList();
 
   return { deleted: batch.length, kept: files.length - safe.length, left: safe.length - batch.length };
 }

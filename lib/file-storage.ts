@@ -1,3 +1,4 @@
+import { revalidateTag, unstable_cache } from 'next/cache';
 import { supabase, PROPERTY_PHOTOS_BUCKET, RENTAL_PHOTOS_BUCKET } from './supabase';
 import { r2Config, r2Delete, r2Exists, r2Get, r2List, r2Put, r2SignedUrl } from './r2';
 
@@ -39,10 +40,12 @@ export async function savePhoto(folder: PhotoFolder, name: string, body: Uint8Ar
   const r2 = r2Config();
   if (r2) {
     await r2Put(r2.photosBucket, `${folder}/${name}`, body, contentType, PHOTO_CACHE_CONTROL);
+    forgetPhotoList();
     return photoUrl(r2.photosUrl, folder, name);
   }
   const { error } = await supabase.storage.from(folder).upload(name, body, { contentType, cacheControl: '31536000' });
   if (error) throw error;
+  forgetPhotoList();
   return supabase.storage.from(folder).getPublicUrl(name).data.publicUrl;
 }
 
@@ -104,6 +107,7 @@ export async function deletePhotos(urls: string[]): Promise<void> {
     const { error } = await supabase.storage.from(folder).remove(names);
     if (error) console.error('Could not remove photos from Supabase', error);
   }
+  forgetPhotoList();
 }
 
 export type SupabaseFile = { path: string; size: number; mimetype: string; createdAt: string };
@@ -161,21 +165,51 @@ export async function readPhotoDates(folder: PhotoFolder): Promise<Record<string
 
 export type StoredPhoto = { name: string; uploadedAt: string };
 
-/** Every photo in a folder, with when it was first uploaded, from both stores. */
-export async function listPhotos(folder: PhotoFolder): Promise<StoredPhoto[]> {
+async function listPhotosFromStores(folder: PhotoFolder): Promise<StoredPhoto[]> {
   const byName = new Map<string, string>();
   const r2 = r2Config();
-  if (r2) {
-    const [objects, dates] = await Promise.all([r2List(r2.photosBucket, `${folder}/`), readPhotoDates(folder)]);
+  const [onR2, onSupabase] = await Promise.all([
+    r2 ? Promise.all([r2List(r2.photosBucket, `${folder}/`), readPhotoDates(folder)]) : null,
+    listSupabaseFiles(folder)
+  ]);
+  if (onR2) {
+    const [objects, dates] = onR2;
     for (const object of objects) {
       const name = object.key.slice(folder.length + 1);
       if (name && !name.includes('/')) byName.set(name, dates[name] ?? object.lastModified);
     }
   }
-  for (const file of await listSupabaseFiles(folder)) {
+  for (const file of onSupabase) {
     if (!file.path.includes('/') && file.createdAt) byName.set(file.path, file.createdAt);
   }
   return [...byName].map(([name, uploadedAt]) => ({ name, uploadedAt }));
+}
+
+const PHOTO_LIST_TAG = 'photo-list';
+
+/**
+ * Every photo in a folder, with when it was first uploaded, from both stores.
+ *
+ * Kept between page loads: listing thousands of photos takes several seconds of
+ * round trips to R2, and the list only changes when a photo is saved or
+ * deleted, which clears it (forgetPhotoList). The day-long expiry is only a
+ * safety net. Next skips caching an entry over 2 MB (some 17,000 photos), and
+ * then this simply lists every time, as before.
+ */
+export function listPhotos(folder: PhotoFolder): Promise<StoredPhoto[]> {
+  return unstable_cache(() => listPhotosFromStores(folder), [PHOTO_LIST_TAG, folder], {
+    tags: [PHOTO_LIST_TAG],
+    revalidate: 60 * 60 * 24
+  })();
+}
+
+/** Clears the cached photo lists. Outside a request there is no cache to clear. */
+export function forgetPhotoList(): void {
+  try {
+    revalidateTag(PHOTO_LIST_TAG);
+  } catch (error) {
+    console.error('Could not clear the cached photo list', error);
+  }
 }
 
 /** Saves a private file: a signature or a signed copy of the agreement. */
